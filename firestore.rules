@@ -1,0 +1,43 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Yang tidak diizinkan di bawah ini otomatis ditolak.
+    match /attendance/{recordId} {
+      function owns(data) {
+        return request.auth != null && data.uid == request.auth.uid;
+      }
+
+      function isValid(data) {
+        return data.keys().hasAll(['uid', 'name', 'type', 'created_at', 'synced_at'])
+          && data.keys().hasOnly([
+            'uid', 'name', 'employee_id', 'address', 'description', 'datetime',
+            'type', 'created_at', 'synced_at', 'latitude', 'longitude'
+          ])
+          && data.name is string && data.name.size() <= 100
+          && data.type in ['attendance', 'permission']
+          && data.get('employee_id', '').size() <= 50
+          && data.get('address', '').size() <= 300
+          && data.get('description', '').size() <= 1000
+          // Jam server wajib asli, dan jam HP tidak boleh dari masa depan.
+          && data.synced_at == request.time
+          && data.created_at is timestamp
+          && data.created_at <= request.time + duration.value(5, 'm');
+      }
+
+      allow read: if owns(resource.data);
+
+      // ID dokumen diawali UID, jadi orang lain tidak bisa memesan ID milikmu.
+      allow create: if owns(request.resource.data)
+        && recordId.matches('^' + request.auth.uid + '_.+')
+        && isValid(request.resource.data);
+
+      // Kirim ulang setelah koneksi putus boleh, asal isinya sama persis.
+      allow update: if owns(resource.data)
+        && request.resource.data.synced_at == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['synced_at']);
+
+      allow delete: if false;
+    }
+  }
+}

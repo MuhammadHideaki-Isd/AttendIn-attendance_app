@@ -218,7 +218,9 @@ class _AttendanceHistoryScreenState extends State<AttendanceHistoryScreen> {
       };
     }
     for (final doc in cloudDocs) {
-      entries[doc.id] = {'_docId': doc.id, ...doc.data()};
+      // Catatan yang sama bisa ada di HP dan di cloud; tampilkan sekali.
+      final id = doc.id.replaceFirst('${AttendanceStore.userId}_', '');
+      entries[id] = {'_docId': id, ...doc.data()};
     }
     final result = entries.values.toList()
       ..sort((a, b) => _createdAt(b).compareTo(_createdAt(a)));
@@ -267,14 +269,14 @@ class _AttendanceHistoryScreenState extends State<AttendanceHistoryScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           final local = localSnapshot.data!;
-          if (Firebase.apps.isEmpty || local.profile.employeeId.isEmpty) {
+          if (Firebase.apps.isEmpty || AttendanceStore.userId == null) {
             return _buildRecords(local);
           }
 
           return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             // Hanya catatan milik pengguna ini, bukan seluruh koleksi.
             stream: dataCollection
-                .where('employee_id', isEqualTo: local.profile.employeeId)
+                .where('uid', isEqualTo: AttendanceStore.userId)
                 .snapshots(),
             builder: (context, cloudSnapshot) {
               if (cloudSnapshot.hasError) {

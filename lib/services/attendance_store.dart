@@ -152,9 +152,17 @@ class AttendanceRecord {
 /// Robust Enterprise Attendance & Profile Store with SharedPreferences persistence,
 /// atomic reads, fallback data safety, and validation guards.
 class AttendanceStore {
-  static const _key = 'attendance_records_v1';
-  static const _profileKey = 'user_profile_v1';
-  static const _pendingSyncKey = 'attendance_pending_cloud_sync_v1';
+  /// UID akun yang sedang masuk, diisi oleh AuthGate. Null = mode lokal.
+  ///
+  /// Data di perangkat dipisah per akun. Tanpa itu, orang kedua yang memakai HP
+  /// yang sama akan melihat dan mengirim absensi orang pertama atas namanya.
+  static String? userId;
+
+  static String _scoped(String key) => userId == null ? key : '${key}_$userId';
+  static String get _key => _scoped('attendance_records_v1');
+  static String get _profileKey => _scoped('user_profile_v1');
+  static String get _pendingSyncKey =>
+      _scoped('attendance_pending_cloud_sync_v1');
 
   /// Load user profile with safe defaults and robust exception handling
   static Future<UserProfile> loadProfile() async {
@@ -238,12 +246,16 @@ class AttendanceStore {
   /// Local storage remains the source of truth when Firebase is unavailable.
   static Future<void> syncPendingRecords() async {
     try {
-      if (Firebase.apps.isEmpty) return;
+      if (Firebase.apps.isEmpty || userId == null) return;
       await syncPendingWith(
         (id, data) => FirebaseFirestore.instance
             .collection('attendance')
             .doc(id)
-            .set(data, SetOptions(merge: true)),
+            .set({
+              ...data,
+              // Jam server, karena jam HP bisa diubah pengguna.
+              'synced_at': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true)),
       );
     } catch (_) {
       // Keep pending ids for the next startup or attendance action.
@@ -255,19 +267,22 @@ class AttendanceStore {
   static Future<void> syncPendingWith(
     Future<void> Function(String id, Map<String, dynamic> data) upload,
   ) async {
+    final uid = userId;
+    final pendingKey = _pendingSyncKey;
     final prefs = await SharedPreferences.getInstance();
-    final pendingIds = [...?prefs.getStringList(_pendingSyncKey)];
+    final pendingIds = [...?prefs.getStringList(pendingKey)];
     if (pendingIds.isEmpty) return;
 
     final recordsById = {for (final record in await load()) record.id: record};
     final profile = await loadProfile();
+    if (userId != uid) return; // Akun berganti saat data sedang dibaca.
 
     final settledIds = <String>{};
     for (final id in pendingIds) {
       final record = recordsById[id];
       if (record != null) {
         try {
-          await upload(id, cloudData(record, profile));
+          await upload(cloudId(id, uid), cloudData(record, profile, uid));
         } catch (_) {
           continue; // Tetap di antrean, dicoba lagi nanti.
         }
@@ -277,21 +292,27 @@ class AttendanceStore {
 
     // Baca ulang antreannya: absensi baru bisa masuk selama upload berjalan,
     // dan menulis daftar lama akan membuat absensi itu tidak pernah terkirim.
-    final latestIds = prefs.getStringList(_pendingSyncKey) ?? <String>[];
+    final latestIds = prefs.getStringList(pendingKey) ?? <String>[];
     await prefs.setStringList(
-      _pendingSyncKey,
+      pendingKey,
       latestIds.where((id) => !settledIds.contains(id)).toList(),
     );
   }
+
+  /// ID dokumen Firestore. Diawali UID supaya dua akun tidak mungkin bentrok.
+  static String cloudId(String recordId, String? uid) =>
+      uid == null ? recordId : '${uid}_$recordId';
 
   /// Bentuk dokumen yang disimpan di koleksi `attendance`.
   @visibleForTesting
   static Map<String, dynamic> cloudData(
     AttendanceRecord record,
     UserProfile profile,
+    String? uid,
   ) {
     final isPermission = record.type == 'leave';
     return {
+      'uid': uid,
       'name': profile.name,
       'employee_id': profile.employeeId,
       'address': isPermission ? '-' : record.location,

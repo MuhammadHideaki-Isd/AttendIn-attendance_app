@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../services/attendance_store.dart';
+import '../../services/auth_service.dart';
 import '../attendance_design.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -486,6 +487,14 @@ class _ProfileScreenState extends State<ProfileScreen>
                                       foregroundColor: Colors.white,
                                       onPressed: _saveProfile,
                                     ),
+                                    if (AttendanceStore.userId != null) ...[
+                                      const SizedBox(height: 12),
+                                      TextButton.icon(
+                                        onPressed: AuthService.signOut,
+                                        icon: const Icon(Icons.logout_rounded),
+                                        label: const Text('Keluar'),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),

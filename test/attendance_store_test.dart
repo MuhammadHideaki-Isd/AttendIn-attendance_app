@@ -14,7 +14,10 @@ AttendanceRecord record(String id, String type, int hour) => AttendanceRecord(
 );
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    AttendanceStore.userId = null;
+  });
 
   group('aturan sesi', () {
     Future<AttendanceAddResult> add(String id, String type, int hour) =>
@@ -92,12 +95,28 @@ void main() {
       expect(sent, ['a']);
     });
 
-    test('dokumen membawa employee_id supaya riwayat bisa disaring', () {
-      final data = AttendanceStore.cloudData(
-        record('a', 'check_in', 8),
-        UserProfile.empty.copyWith(employeeId: '123'),
+    test('dokumen dikirim atas nama akun yang masuk', () async {
+      AttendanceStore.userId = 'budi';
+      await AttendanceStore.add(record('a', 'check_in', 8));
+
+      await AttendanceStore.syncPendingWith((id, data) async {
+        expect(id, 'budi_a');
+        expect(data['uid'], 'budi');
+      });
+    });
+
+    test('akun lain di HP yang sama tidak melihat atau mengirim data itu', () async {
+      AttendanceStore.userId = 'budi';
+      await AttendanceStore.add(record('a', 'check_in', 8));
+
+      AttendanceStore.userId = 'dewi';
+      expect(await AttendanceStore.load(), isEmpty);
+      await AttendanceStore.syncPendingWith(
+        (id, _) async => fail('$id milik budi'),
       );
-      expect(data['employee_id'], '123');
+
+      AttendanceStore.userId = 'budi';
+      expect(await AttendanceStore.load(), hasLength(1));
     });
   });
 }
