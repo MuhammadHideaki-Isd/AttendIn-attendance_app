@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:attendance_app/config/secrets.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -43,9 +42,10 @@ class GeminiFaceVerifier {
 
   static const _keyPref = 'gemini_api_key_v1';
 
-  /// API key default dibaca dari lib/config/secrets.dart (git-ignored).
+  /// API key default, diisi saat build:
+  /// `flutter run --dart-define=GEMINI_API_KEY=...`
   /// Bisa ditimpa lewat dialog input key di aplikasi (SharedPreferences).
-  static String get defaultApiKey => Secrets.geminiApiKey;
+  static const defaultApiKey = String.fromEnvironment('GEMINI_API_KEY');
 
   /// Model fallback berurutan — model vision terbaru ditagih dulu.
   static const _modelChain = <String>[

@@ -267,10 +267,15 @@ class _AttendanceHistoryScreenState extends State<AttendanceHistoryScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           final local = localSnapshot.data!;
-          if (Firebase.apps.isEmpty) return _buildRecords(local);
+          if (Firebase.apps.isEmpty || local.profile.employeeId.isEmpty) {
+            return _buildRecords(local);
+          }
 
           return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: dataCollection.snapshots(),
+            // Hanya catatan milik pengguna ini, bukan seluruh koleksi.
+            stream: dataCollection
+                .where('employee_id', isEqualTo: local.profile.employeeId)
+                .snapshots(),
             builder: (context, cloudSnapshot) {
               if (cloudSnapshot.hasError) {
                 return _buildRecords(

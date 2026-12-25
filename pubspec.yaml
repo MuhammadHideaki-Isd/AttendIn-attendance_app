@@ -1,5 +1,5 @@
 name: attendance_app
-description: "A new Flutter project."
+description: "Aplikasi absensi dengan deteksi wajah dan lokasi."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -32,12 +32,10 @@ dependencies:
     sdk: flutter
 
   cupertino_icons: ^1.0.8
-  dotted_border: ^2.1.0                # Bingkai putus-putus untuk preview selfie
   camera: ^0.11.0+2                     # Akses hardware kamera depan
   geolocator: ^13.0.2                   # Akses koordinat GPS realtime
   geocoding: ^3.0.0                    # Konversi koordinat lat/long ke nama alamat
   intl: ^0.20.1                        # Format tanggal & waktu lokal
-  lottie: ^3.3.1                       # Render animasi vektor JSON
   google_mlkit_commons: ^0.9.0          # Shared utilities untuk InputImage & ML Kit
   google_mlkit_face_detection: ^0.12.0  # AI deteksi wajah Google ML Kit
   cloud_firestore: ^5.6.3              # Database NoSQL realtime Firebase
@@ -48,10 +46,6 @@ dependencies:
 
 flutter:
   uses-material-design: true
-
-  assets:
-    - assets/images/
-    - assets/raw/
 
 dev_dependencies:
   flutter_test:

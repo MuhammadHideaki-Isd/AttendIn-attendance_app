@@ -35,7 +35,9 @@ migrate_working_dir/
 
 # Secrets (API key) - jangan pernah commit
 lib/config/secrets.dart
-android/google-services.json
+google-services.json
+GoogleService-Info.plist
+.gradle/
 
 # Symbolication related
 app.*.symbols

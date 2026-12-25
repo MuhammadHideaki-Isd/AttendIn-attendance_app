@@ -64,9 +64,11 @@ class _AttendScreenState extends State<AttendScreen>
   String strStatus = '';
   Timer? _livePollTimer;
 
-  double _matchConfidence = 0.0;
+  double? _matchConfidence; // null kalau mesinnya tidak memberi skor
   String _matchEngineSource = kIsWeb ? 'Gemini Vision API' : 'ML Kit Face Detection';
-  String _locationName = 'Acquiring GPS coordinates...';
+  static const _locationPending = 'Acquiring GPS coordinates...';
+  static const _locationUnavailable = 'Location unavailable';
+  String _locationName = _locationPending;
   double? _latitude;
   double? _longitude;
   String _verificationMessage = 'Position your face in front of the lens';
@@ -380,7 +382,7 @@ class _AttendScreenState extends State<AttendScreen>
       if (detected == _faceDetected) return;
       setState(() {
         _faceDetected = detected;
-        if (!detected) _matchConfidence = 0.0;
+        if (!detected) _matchConfidence = null;
         _verificationMessage =
             detected ? 'Face detected in frame' : 'No face detected in frame.';
       });
@@ -461,7 +463,7 @@ class _AttendScreenState extends State<AttendScreen>
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() => _locationName = 'Verified Corporate Office');
+      setState(() => _locationName = _locationUnavailable);
     }
   }
 
@@ -643,7 +645,7 @@ class _AttendScreenState extends State<AttendScreen>
         _isVerifying = true;
         _faceDetected = false;
         _faceVerified = false;
-        _matchConfidence = 0.0;
+        _matchConfidence = null;
         _verificationMessage = 'Scanning your face...';
       });
 
@@ -678,18 +680,18 @@ class _AttendScreenState extends State<AttendScreen>
           _verifyGlowController.reset();
           setState(() {
             _faceDetected = false;
-            _matchConfidence = 0.0;
+            _matchConfidence = null;
             _verificationMessage = 'No face detected in camera frame.';
           });
           _showNoFaceModal();
           return;
         }
 
-        // Confidence dinamis dari kualitas deteksi wajah realtime
-        final f = faces.first;
-        final eyeOpenAvg =
-            ((f.leftEyeOpenProbability ?? 1.0) + (f.rightEyeOpenProbability ?? 1.0)) / 2;
-        _matchConfidence = (0.86 + 0.12 * eyeOpenAvg).clamp(0.86, 0.98);
+        if (faces.length > 1) {
+          _rejectMultipleFaces();
+          return;
+        }
+        // ML Kit hanya mendeteksi wajah dan tidak memberi skor keyakinan.
       } else {
         // === Web path : Gemini Vision cloud verification ===
         if (!await GeminiFaceVerifier.hasApiKey()) {
@@ -722,12 +724,17 @@ class _AttendScreenState extends State<AttendScreen>
           _verifyGlowController.reset();
           setState(() {
             _faceDetected = false;
-            _matchConfidence = 0.0;
+            _matchConfidence = null;
             _verificationMessage = result.message.isNotEmpty
                 ? result.message
                 : 'No face detected in camera frame.';
           });
           _showNoFaceModal();
+          return;
+        }
+
+        if (result.faceCount > 1) {
+          _rejectMultipleFaces();
           return;
         }
 
@@ -741,7 +748,9 @@ class _AttendScreenState extends State<AttendScreen>
       setState(() {
         _faceDetected = true;
         _faceVerified = true;
-        _verificationMessage = 'Face Verified - ${(_matchConfidence * 100).toStringAsFixed(0)}%';
+        _verificationMessage = _matchConfidence == null
+            ? 'Face detected'
+            : 'Face detected - ${(_matchConfidence! * 100).toStringAsFixed(0)}%';
       });
 
       _successBounceController.forward(from: 0);
@@ -751,7 +760,7 @@ class _AttendScreenState extends State<AttendScreen>
             children: [
               const Icon(Icons.verified_rounded, color: Colors.white, size: 20),
               const SizedBox(width: 10),
-              Text('Face verified successfully via $_matchEngineSource'),
+              Text('Face detected via $_matchEngineSource'),
             ],
           ),
           backgroundColor: AttendanceColors.success,
@@ -767,7 +776,7 @@ class _AttendScreenState extends State<AttendScreen>
       setState(() {
         _faceDetected = false;
         _faceVerified = false;
-        _matchConfidence = 0.0;
+        _matchConfidence = null;
         _verificationMessage = e.message;
       });
       ScaffoldMessenger.of(context).showSnackBar(
@@ -788,7 +797,7 @@ class _AttendScreenState extends State<AttendScreen>
       setState(() {
         _faceDetected = false;
         _faceVerified = false;
-        _matchConfidence = 0.0;
+        _matchConfidence = null;
         _verificationMessage = 'Scanner error: $e';
       });
       _showNoFaceModal(
@@ -808,6 +817,21 @@ class _AttendScreenState extends State<AttendScreen>
         setState(() => _isVerifying = false);
       }
     }
+  }
+
+  /// Absensi milik satu orang, jadi lebih dari satu wajah ditolak.
+  void _rejectMultipleFaces() {
+    _verifyGlowController.stop();
+    _verifyGlowController.reset();
+    setState(() {
+      _faceDetected = false;
+      _verificationMessage = 'More than one face in frame.';
+    });
+    _showNoFaceModal(
+      title: 'Lebih dari Satu Wajah',
+      message: 'Pastikan hanya wajahmu yang terlihat di kamera, lalu coba lagi.',
+      showTips: false,
+    );
   }
 
   /// Dialog input / update Gemini API key (disimpan di SharedPreferences)
@@ -1067,12 +1091,14 @@ class _AttendScreenState extends State<AttendScreen>
       status: widget.action == AttendanceAction.checkIn ? strStatus : 'Completed',
       type: _actionType,
       createdAt: now,
-      location: _locationName,
-      note: 'Face scan verified via $_matchEngineSource',
+      location: _locationName == _locationPending
+          ? _locationUnavailable
+          : _locationName,
+      note: 'Face detected via $_matchEngineSource',
       latitude: _latitude,
       longitude: _longitude,
       biometricConfidence: _matchConfidence,
-      verificationBadge: 'Face Verified',
+      verificationBadge: 'Face Detected',
     );
 
     try {
@@ -1135,8 +1161,8 @@ class _AttendScreenState extends State<AttendScreen>
             actionTitle: _actionTitle,
             actionIcon: _actionIcon,
             timestamp: timestamp,
-            location: _locationName,
-            confidenceText: 'Verified',
+            location: record.location,
+            confidenceText: 'Detected',
             source: _matchEngineSource,
             onClose: () {
               Navigator.pop(ctx);
@@ -1528,7 +1554,7 @@ class _AttendScreenState extends State<AttendScreen>
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              _isVerifying ? 'Analyzing biometrics...' : _verificationMessage,
+              _isVerifying ? 'Checking for a face...' : _verificationMessage,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -1595,7 +1621,7 @@ class _AttendScreenState extends State<AttendScreen>
                               ),
                               const SizedBox(width: 10),
                               Text(
-                                _faceVerified ? 'Face Verified' : 'Scan Face',
+                                _faceVerified ? 'Face Detected' : 'Scan Face',
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w800,
@@ -1658,7 +1684,7 @@ class _AttendScreenState extends State<AttendScreen>
                       Text(
                         _isSubmitting
                             ? 'Recording...'
-                            : (_faceVerified ? 'Confirm & Record $_actionTitle' : 'Verify Face First'),
+                            : (_faceVerified ? 'Confirm & Record $_actionTitle' : 'Scan Face First'),
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,

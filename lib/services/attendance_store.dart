@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -29,6 +30,15 @@ class UserProfile {
     required this.photoBase64,
   });
 
+  /// Dipakai sebelum pengguna mengisi profilnya sendiri.
+  static const empty = UserProfile(
+    name: 'Guest',
+    employeeId: '',
+    role: '',
+    department: '',
+    photoBase64: '',
+  );
+
   UserProfile copyWith({
     String? name,
     String? employeeId,
@@ -55,16 +65,20 @@ class UserProfile {
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
     return UserProfile(
-      name: json['name']?.toString() ?? 'Hideaki Isdianto',
-      employeeId: json['employeeId']?.toString() ?? '8152',
-      role: json['role']?.toString() ?? 'Cybersecurity Analyst Senior',
-      department: json['department']?.toString() ?? 'Engineering',
+      name: json['name']?.toString() ?? empty.name,
+      employeeId: json['employeeId']?.toString() ?? '',
+      role: json['role']?.toString() ?? '',
+      department: json['department']?.toString() ?? '',
       photoBase64: json['photoBase64']?.toString() ?? '',
     );
   }
 }
 
-/// Attendance record model with biometric match confidence and audit trail
+/// Attendance record model.
+///
+/// [biometricConfidence] dan [verificationBadge] sengaja nullable: isinya hanya
+/// ada kalau pemindai benar-benar menghasilkan nilai itu. Jangan diberi default,
+/// karena catatan izin pun akan ikut terlihat "terverifikasi".
 class AttendanceRecord {
   final String id;
   final String title;
@@ -76,7 +90,7 @@ class AttendanceRecord {
   final double? latitude;
   final double? longitude;
   final String note;
-  final double biometricConfidence;
+  final double? biometricConfidence;
   final String? verificationBadge;
 
   const AttendanceRecord({
@@ -90,8 +104,8 @@ class AttendanceRecord {
     this.requestedDate,
     this.latitude,
     this.longitude,
-    this.biometricConfidence = 0.984,
-    this.verificationBadge = 'Biometric Verified',
+    this.biometricConfidence,
+    this.verificationBadge,
   });
 
   Map<String, dynamic> toJson() => {
@@ -129,8 +143,8 @@ class AttendanceRecord {
       latitude: (json['latitude'] as num?)?.toDouble(),
       longitude: (json['longitude'] as num?)?.toDouble(),
       note: json['note']?.toString() ?? '',
-      biometricConfidence: (json['biometricConfidence'] as num?)?.toDouble() ?? 0.98,
-      verificationBadge: json['verificationBadge']?.toString() ?? 'Biometric Verified',
+      biometricConfidence: (json['biometricConfidence'] as num?)?.toDouble(),
+      verificationBadge: json['verificationBadge']?.toString(),
     );
   }
 }
@@ -147,34 +161,16 @@ class AttendanceStore {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_profileKey);
     if (raw == null || raw.isEmpty) {
-      return const UserProfile(
-        name: 'Hideaki Isdianto',
-        employeeId: '8152',
-        role: 'Cybersecurity Analyst Senior',
-        department: 'Product & Tech',
-        photoBase64: '',
-      );
+      return UserProfile.empty;
     }
     try {
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) {
         return UserProfile.fromJson(decoded);
       }
-      return const UserProfile(
-        name: 'Hideaki Isdianto',
-        employeeId: '8152',
-        role: 'Cybersecurity Analyst Senior',
-        department: 'Product & Tech',
-        photoBase64: '',
-      );
+      return UserProfile.empty;
     } catch (_) {
-      return const UserProfile(
-        name: 'Hideaki Isdianto',
-        employeeId: '8152',
-        role: 'Cybersecurity Analyst Senior',
-        department: 'Product & Tech',
-        photoBase64: '',
-      );
+      return UserProfile.empty;
     }
   }
 
@@ -243,53 +239,73 @@ class AttendanceStore {
   static Future<void> syncPendingRecords() async {
     try {
       if (Firebase.apps.isEmpty) return;
-
-      final prefs = await SharedPreferences.getInstance();
-      final pendingIds = prefs.getStringList(_pendingSyncKey) ?? <String>[];
-      if (pendingIds.isEmpty) return;
-
-      final rawRecords = prefs.getStringList(_key) ?? <String>[];
-      final recordsById = <String, AttendanceRecord>{};
-      for (final raw in rawRecords) {
-        try {
-          final decoded = jsonDecode(raw);
-          if (decoded is Map<String, dynamic>) {
-            final record = AttendanceRecord.fromJson(decoded);
-            recordsById[record.id] = record;
-          }
-        } catch (_) {}
-      }
-
-      final profile = await loadProfile();
-      final remainingIds = <String>[];
-      for (final id in pendingIds) {
-        final record = recordsById[id];
-        if (record == null) continue;
-        try {
-          final isPermission = record.type == 'leave';
-          final description = isPermission
-              ? (record.note.isEmpty ? record.title : record.note)
-              : record.status;
-          await FirebaseFirestore.instance.collection('attendance').doc(id).set({
-            'name': profile.name,
-            'address': isPermission ? '-' : record.location,
-            'description': description,
-            'datetime': isPermission && record.requestedDate != null
-                ? '${record.requestedDate} - ${record.requestedDate}'
-                : DateFormat('dd MMM yyyy, HH:mm').format(record.createdAt),
-            'type': isPermission ? 'permission' : 'attendance',
-            'created_at': Timestamp.fromDate(record.createdAt),
-            if (record.latitude != null) 'latitude': record.latitude,
-            if (record.longitude != null) 'longitude': record.longitude,
-          }, SetOptions(merge: true));
-        } catch (_) {
-          remainingIds.add(id);
-        }
-      }
-      await prefs.setStringList(_pendingSyncKey, remainingIds);
+      await syncPendingWith(
+        (id, data) => FirebaseFirestore.instance
+            .collection('attendance')
+            .doc(id)
+            .set(data, SetOptions(merge: true)),
+      );
     } catch (_) {
       // Keep pending ids for the next startup or attendance action.
     }
+  }
+
+  /// Inti sinkronisasi, dipisah dari Firestore supaya bisa dites.
+  @visibleForTesting
+  static Future<void> syncPendingWith(
+    Future<void> Function(String id, Map<String, dynamic> data) upload,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    final pendingIds = [...?prefs.getStringList(_pendingSyncKey)];
+    if (pendingIds.isEmpty) return;
+
+    final recordsById = {for (final record in await load()) record.id: record};
+    final profile = await loadProfile();
+
+    final settledIds = <String>{};
+    for (final id in pendingIds) {
+      final record = recordsById[id];
+      if (record != null) {
+        try {
+          await upload(id, cloudData(record, profile));
+        } catch (_) {
+          continue; // Tetap di antrean, dicoba lagi nanti.
+        }
+      }
+      settledIds.add(id);
+    }
+
+    // Baca ulang antreannya: absensi baru bisa masuk selama upload berjalan,
+    // dan menulis daftar lama akan membuat absensi itu tidak pernah terkirim.
+    final latestIds = prefs.getStringList(_pendingSyncKey) ?? <String>[];
+    await prefs.setStringList(
+      _pendingSyncKey,
+      latestIds.where((id) => !settledIds.contains(id)).toList(),
+    );
+  }
+
+  /// Bentuk dokumen yang disimpan di koleksi `attendance`.
+  @visibleForTesting
+  static Map<String, dynamic> cloudData(
+    AttendanceRecord record,
+    UserProfile profile,
+  ) {
+    final isPermission = record.type == 'leave';
+    return {
+      'name': profile.name,
+      'employee_id': profile.employeeId,
+      'address': isPermission ? '-' : record.location,
+      'description': isPermission
+          ? (record.note.isEmpty ? record.title : record.note)
+          : record.status,
+      'datetime': isPermission && record.requestedDate != null
+          ? '${record.requestedDate} - ${record.requestedDate}'
+          : DateFormat('dd MMM yyyy, HH:mm').format(record.createdAt),
+      'type': isPermission ? 'permission' : 'attendance',
+      'created_at': Timestamp.fromDate(record.createdAt),
+      if (record.latitude != null) 'latitude': record.latitude,
+      if (record.longitude != null) 'longitude': record.longitude,
+    };
   }
 
   /// Enterprise guard logic to enforce daily attendance integrity.
@@ -355,7 +371,7 @@ class AttendanceStore {
   /// Delete a record by ID
   static Future<void> delete(String id) async {
     final records = await load();
-    records.removeWhere((record) => record.id != id);
+    records.removeWhere((record) => record.id == id);
     await save(records);
   }
 

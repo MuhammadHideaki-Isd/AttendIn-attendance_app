@@ -130,17 +130,11 @@ class _ProfileScreenState extends State<ProfileScreen>
 
     final profile = UserProfile(
       name: _nameController.text.trim().isEmpty
-          ? 'Hideaki Isdianto'
+          ? UserProfile.empty.name
           : _nameController.text.trim(),
-      employeeId: _idController.text.trim().isEmpty
-          ? '8152'
-          : _idController.text.trim(),
-      role: _roleController.text.trim().isEmpty
-          ? 'Cybersecurity Analyst Senior'
-          : _roleController.text.trim(),
-      department: _deptController.text.trim().isEmpty
-          ? 'Engineering'
-          : _deptController.text.trim(),
+      employeeId: _idController.text.trim(),
+      role: _roleController.text.trim(),
+      department: _deptController.text.trim(),
       photoBase64: _photoBase64,
     );
 
@@ -155,7 +149,7 @@ class _ProfileScreenState extends State<ProfileScreen>
           children: [
             Icon(Icons.verified_rounded, color: Colors.white, size: 18),
             SizedBox(width: 10),
-            Text('Profile saved & synced!'),
+            Text('Profile saved'),
           ],
         ),
         backgroundColor: AttendanceColors.success,
@@ -229,7 +223,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                                     size: 14, color: Colors.white),
                                 SizedBox(width: 8),
                                 Text(
-                                  'BIOMETRIC PROFILE',
+                                  'YOUR PROFILE',
                                   style: TextStyle(
                                     color: Colors.white,
                                     fontWeight: FontWeight.w800,

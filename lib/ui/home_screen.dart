@@ -99,7 +99,7 @@ class _HomeScreenContentState extends State<HomeScreenContent> {
     final checkOutTime = checkOuts.isEmpty
         ? '--:--'
         : DateFormat('HH:mm').format(checkOuts.first.createdAt.toLocal());
-    final userName = _profile?.name ?? 'Hideaki Isdianto';
+    final userName = _profile?.name ?? UserProfile.empty.name;
 
     return SafeArea(bottom: false, child: SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 116),
